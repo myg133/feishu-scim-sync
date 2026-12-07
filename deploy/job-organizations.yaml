@@ -1,0 +1,50 @@
+# 一次性补组织：部门同步开启，人已同步过（幂等，不会重复创建）。
+#
+#   kubectl apply -f deploy/job-organizations.yaml
+#   kubectl -n skill-garden logs job/feishu-scim-orgs -f
+#
+# 完成后精简统计见最后一行 "single pass finished"。
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: feishu-scim-orgs
+  namespace: skill-garden
+  labels:
+    app: feishu-scim-sync
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata:
+      labels:
+        app: feishu-scim-orgs
+    spec:
+      imagePullSecrets:
+        - name: azure-private
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+      containers:
+        - name: sync
+          image: aigccontainer.azurecr.cn/feishu-scim-sync:v0.1.2
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - secretRef:
+                name: feishu-scim-sync
+          env:
+            - name: RUN_ONCE
+              value: "true"
+            - name: DRY_RUN
+              value: "false"
+            - name: SYNC_DEPARTMENTS
+              value: "true"
+            - name: RUST_LOG
+              value: "info"
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: "1"
+              memory: 512Mi
