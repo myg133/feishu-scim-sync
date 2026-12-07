@@ -23,7 +23,7 @@ spec:
         runAsUser: 10001
       containers:
         - name: sync
-          image: aigccontainer.azurecr.cn/feishu-scim-sync:v0.1.0
+          image: aigccontainer.azurecr.cn/feishu-scim-sync:v0.1.1
           imagePullPolicy: IfNotPresent
           envFrom:
             - secretRef:

@@ -101,6 +101,7 @@ struct Envelope<T> {
 
 #[derive(Deserialize)]
 struct TokenData {
+    #[serde(default)]
     tenant_access_token: String,
     #[serde(default)]
     expire: i64,

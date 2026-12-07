@@ -1,0 +1,7 @@
+fix(feishu): token 失败时给出明确原因
+
+飞书在 App ID 无效时返回 {"code":10003,"data":{}}，原实现把 data 反序列化成
+TokenData 会失败并报 "bad JSON"，掩盖真实原因。改为字段带默认值后，
+现在直接报 "tenant_access_token rejected: 10003 invalid param"。
+
+同时构建侧新增 CARGO_MIRROR 参数：不加镜像源时拉依赖需 10 分钟以上。

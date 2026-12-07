@@ -1,0 +1,40 @@
+# 一次性干跑：只读飞书、只打印将要做什么，不写 SkillGarden。
+#
+#   kubectl -n skill-garden delete job feishu-scim-dryrun --ignore-not-found
+#   kubectl apply -f deploy/job-dryrun.yaml
+#   kubectl -n skill-garden logs job/feishu-scim-dryrun -f
+#
+# 确认输出里的 created/updated 数量与映射正确后，再使用 k8s.yaml 常驻部署。
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: feishu-scim-dryrun
+  namespace: skill-garden
+  labels:
+    app: feishu-scim-sync
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 3600
+  template:
+    metadata:
+      labels:
+        app: feishu-scim-sync-dryrun
+    spec:
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+      containers:
+        - name: sync
+          image: aigccontainer.azurecr.cn/feishu-scim-sync:v0.1.1
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - secretRef:
+                name: feishu-scim-sync
+          env:
+            - name: RUN_ONCE
+              value: "true"
+            - name: DRY_RUN
+              value: "true"
+            - name: RUST_LOG
+              value: "info"
