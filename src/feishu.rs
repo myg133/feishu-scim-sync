@@ -99,8 +99,13 @@ struct Envelope<T> {
     data: Option<T>,
 }
 
+/// `auth/v3/tenant_access_token/internal` 的响应是**顶层字段**，
+/// 不像 contact 接口那样包一层 data。
 #[derive(Deserialize)]
-struct TokenData {
+struct TokenResponse {
+    code: i64,
+    #[serde(default)]
+    msg: String,
     #[serde(default)]
     tenant_access_token: String,
     #[serde(default)]
@@ -150,20 +155,31 @@ impl Feishu {
             .await
             .context("tenant_access_token request failed")?;
 
-        let body: Envelope<TokenData> = resp.json().await.context("tenant token: bad JSON")?;
+        let body: TokenResponse = resp
+            .json()
+            .await
+            .with_context(|| "tenant token: response was not JSON")?;
         if body.code != 0 {
-            return Err(anyhow!("tenant_access_token rejected: {} {}", body.code, body.msg));
+            return Err(anyhow!(
+                "tenant_access_token rejected: {} {}",
+                body.code,
+                body.msg
+            ));
         }
-        let data = body.data.ok_or_else(|| anyhow!("tenant_access_token: empty data"))?;
+        if body.tenant_access_token.is_empty() {
+            return Err(anyhow!(
+                "tenant_access_token: empty token (check App ID/Secret and app release status)"
+            ));
+        }
 
         // Refresh a minute early so a long pass never uses an expired token.
-        let ttl = (data.expire.max(60) - 60) as u64;
+        let ttl = (body.expire.max(60) - 60) as u64;
         let mut guard = self.token.lock().await;
         *guard = Some((
-            data.tenant_access_token.clone(),
+            body.tenant_access_token.clone(),
             Instant::now() + Duration::from_secs(ttl),
         ));
-        Ok(data.tenant_access_token)
+        Ok(body.tenant_access_token)
     }
 
     async fn get<T: for<'de> Deserialize<'de>>(&self, url: &str, query: &[(&str, String)]) -> Result<T> {

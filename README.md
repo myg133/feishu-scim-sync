@@ -92,8 +92,16 @@ RUN_ONCE=true ./feishu-scim-sync
 ## 飞书侧前置
 
 1. 自建应用，拿到 `App ID` / `App Secret`
-2. 开通**应用身份**权限：`contact:user.base:readonly`、`contact:user.email:readonly`、
-   `contact:department.base:readonly`
+2. 开通**应用身份**权限（飞书实际返回的 scope 名，与用户身份那套不同）：
+
+   | 权限码 | 用途 |
+   |---|---|
+   | `contact:contact:readonly_as_app` 或 `contact:contact.base:readonly` | 以应用身份读取通讯录 |
+   | `contact:department.organize:readonly` | 读取部门组织架构 |
+   | `contact:user.base:readonly` | 用户基本信息 |
+   | `contact:user.email:readonly` | 用户邮箱 |
+
+   缺权限时飞书会返回 `99991672` 并附上申请链接，直接点开即可。
 3. **数据权限**里把通讯录授权范围放开到需要同步的部门（这一步不做会同步不到人）
 4. 创建版本并审核通过
 

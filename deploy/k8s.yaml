@@ -18,12 +18,14 @@ spec:
       labels:
         app: feishu-scim-sync
     spec:
+      imagePullSecrets:
+        - name: azure-private
       securityContext:
         runAsNonRoot: true
         runAsUser: 10001
       containers:
         - name: sync
-          image: aigccontainer.azurecr.cn/feishu-scim-sync:v0.1.1
+          image: aigccontainer.azurecr.cn/feishu-scim-sync:v0.1.2
           imagePullPolicy: IfNotPresent
           envFrom:
             - secretRef:
