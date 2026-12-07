@@ -1,0 +1,57 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: feishu-scim-sync
+  namespace: skill-garden
+  labels:
+    app: feishu-scim-sync
+spec:
+  replicas: 1
+  # 同步任务不允许两轮/两副本重叠
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: feishu-scim-sync
+  template:
+    metadata:
+      labels:
+        app: feishu-scim-sync
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+      containers:
+        - name: sync
+          image: aigccontainer.azurecr.cn/feishu-scim-sync:v0.1.0
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - secretRef:
+                name: feishu-scim-sync
+          env:
+            - name: SYNC_INTERVAL_MINUTES
+              value: "15"
+            - name: SYNC_DEPARTMENTS
+              value: "true"
+            - name: DRY_RUN
+              value: "false"
+            - name: RUST_LOG
+              value: "info"
+          ports:
+            - name: health
+              containerPort: 8080
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: health
+            initialDelaySeconds: 10
+            periodSeconds: 30
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
