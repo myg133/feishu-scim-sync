@@ -1,0 +1,52 @@
+# 一次性真实同步（仅用户，不建组织）。
+#
+#   kubectl apply -f deploy/job-users-only.yaml
+#   kubectl -n skill-garden logs job/feishu-scim-users -f
+#
+# 部门同步关闭：写入 899 个身份，但不会在「组织」页新增条目。
+# 后续要补组织时，改用 deploy/k8s.yaml（SYNC_DEPARTMENTS=true）常驻即可，
+# 用户侧是幂等的，不会重复创建。
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: feishu-scim-users
+  namespace: skill-garden
+  labels:
+    app: feishu-scim-sync
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata:
+      labels:
+        app: feishu-scim-users
+    spec:
+      imagePullSecrets:
+        - name: azure-private
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+      containers:
+        - name: sync
+          image: aigccontainer.azurecr.cn/feishu-scim-sync:v0.1.2
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - secretRef:
+                name: feishu-scim-sync
+          env:
+            - name: RUN_ONCE
+              value: "true"
+            - name: DRY_RUN
+              value: "false"
+            - name: SYNC_DEPARTMENTS
+              value: "false"
+            - name: RUST_LOG
+              value: "info"
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
