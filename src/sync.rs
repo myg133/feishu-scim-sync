@@ -87,6 +87,9 @@ pub async fn run_once(cfg: &Config, feishu: &Feishu, scim: &Scim) -> Result<Stat
 
     // 3. Reconcile users; keep open_id -> SCIM id for group membership.
     let mut open_to_scim: HashMap<String, String> = HashMap::new();
+    // 本轮解析失败的 open_id：这些人在某个部门里时，该部门的成员关系不做增删，
+    // 否则一次网络抖动就会把真人踢出组织。
+    let mut unresolved: BTreeSet<String> = BTreeSet::new();
     for user in users.values() {
         match sync_user(cfg, scim, user, &mut stats).await {
             Ok(Some(id)) => {
@@ -95,6 +98,7 @@ pub async fn run_once(cfg: &Config, feishu: &Feishu, scim: &Scim) -> Result<Stat
             Ok(None) => {}
             Err(e) => {
                 stats.users_failed += 1;
+                unresolved.insert(user.open_id.clone());
                 tracing::warn!("user {} ({}) sync failed: {e}", user.name, user.open_id);
             }
         }
@@ -106,6 +110,19 @@ pub async fn run_once(cfg: &Config, feishu: &Feishu, scim: &Scim) -> Result<Stat
             if dept.name.trim().is_empty() {
                 continue;
             }
+            if dept_members
+                .get(&dept.open_department_id)
+                .map(|set| set.iter().any(|id| unresolved.contains(id)))
+                .unwrap_or(false)
+            {
+                stats.groups_unchanged += 1;
+                tracing::warn!(
+                    "department {} skipped: contains users unresolved this pass",
+                    dept.name
+                );
+                continue;
+            }
+
             let member_ids: Vec<String> = dept_members
                 .get(&dept.open_department_id)
                 .map(|set| {
@@ -189,7 +206,17 @@ async fn sync_user(
 ) -> Result<Option<String>> {
     let desired = desired_user_body(user);
 
-    match scim.find_user(&user.open_id).await? {
+    // 瞬时网络抖动重试一次，避免把「查不到」误判成「不存在」
+    let existing = match scim.find_user(&user.open_id).await {
+        Ok(v) => v,
+        Err(first) => {
+            tracing::debug!("user {} lookup retried after: {first}", user.name);
+            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+            scim.find_user(&user.open_id).await?
+        }
+    };
+
+    match existing {
         None => {
             if cfg.dry_run {
                 tracing::info!(
