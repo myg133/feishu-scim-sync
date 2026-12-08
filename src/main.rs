@@ -52,7 +52,9 @@ async fn main() -> Result<()> {
     )?;
     let scim = Scim::new(&cfg.sg_base_url, &cfg.sg_tenant_slug, &cfg.sg_scim_token)?;
 
-    spawn_health_server(cfg.health_port);
+    // 长连接桥收到飞书事件后 POST /trigger，这里唤醒一次立即同步
+    let (trigger_tx, mut trigger_rx) = tokio::sync::mpsc::channel::<()>(8);
+    spawn_health_server(cfg.health_port, trigger_tx);
 
     if cfg.once {
         let stats = sync::run_once(&cfg, &feishu, &scim).await?;
@@ -61,6 +63,7 @@ async fn main() -> Result<()> {
     }
 
     let period = Duration::from_secs(cfg.interval_minutes * 60);
+
     loop {
         let started = std::time::Instant::now();
         match sync::run_once(&cfg, &feishu, &scim).await {
@@ -78,12 +81,18 @@ async fn main() -> Result<()> {
                 return Ok(());
             }
             _ = tokio::time::sleep(period) => {}
+            Some(_) = trigger_rx.recv() => {
+                // 事件往往是成批到达（一次调整牵动多人），合并成一次同步
+                tokio::time::sleep(Duration::from_secs(5)).await;
+                while trigger_rx.try_recv().is_ok() {}
+                tracing::info!("event-triggered sync requested");
+            }
         }
     }
 }
 
 /// Minimal liveness endpoint so a k8s probe can verify the process is alive.
-fn spawn_health_server(port: u16) {
+fn spawn_health_server(port: u16, trigger: tokio::sync::mpsc::Sender<()>) {
     tokio::spawn(async move {
         let addr = format!("0.0.0.0:{port}");
         let listener = match tokio::net::TcpListener::bind(&addr).await {
@@ -96,10 +105,18 @@ fn spawn_health_server(port: u16) {
         tracing::info!("health endpoint on http://{addr}/healthz");
         loop {
             if let Ok((mut socket, _)) = listener.accept().await {
-                use tokio::io::AsyncWriteExt;
-                let _ = socket
-                    .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok")
-                    .await;
+                use tokio::io::{AsyncReadExt, AsyncWriteExt};
+                let mut buf = [0u8; 512];
+                let n = socket.read(&mut buf).await.unwrap_or(0);
+                let head = String::from_utf8_lossy(&buf[..n]).to_string();
+
+                let resp: &[u8] = if head.starts_with("POST /trigger") {
+                    let _ = trigger.try_send(());
+                    b"HTTP/1.1 202 Accepted\r\ncontent-length: 2\r\n\r\nok"
+                } else {
+                    b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok"
+                };
+                let _ = socket.write_all(resp).await;
             }
         }
     });

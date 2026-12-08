@@ -24,8 +24,9 @@ spec:
         runAsNonRoot: true
         runAsUser: 10001
       containers:
+        # ── 同步本体：定时全量 + 事件触发的增量 ──
         - name: sync
-          image: aigccontainer.azurecr.cn/feishu-scim-sync:v0.1.3
+          image: aigccontainer.azurecr.cn/feishu-scim-sync:v0.1.4
           imagePullPolicy: IfNotPresent
           envFrom:
             - secretRef:
@@ -56,4 +57,32 @@ spec:
               memory: 64Mi
             limits:
               cpu: 500m
+              memory: 256Mi
+
+        # ── 事件长连接桥：飞书私有 WS 协议由官方 SDK 承担，本容器只做事件→触发 ──
+        - name: ws-bridge
+          image: aigccontainer.azurecr.cn/feishu-ws-bridge:v0.1.0
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - secretRef:
+                name: feishu-scim-sync
+          env:
+            # 与内网 Health 端口复用同一进程，仅监听 localhost
+            - name: TRIGGER_URL
+              value: "http://127.0.0.1:8080/trigger"
+          livenessProbe:
+            exec:
+              command:
+                - sh
+                - -c
+                - find /tmp/bridge-heartbeat -mmin -3 | grep -q .
+            initialDelaySeconds: 20
+            periodSeconds: 60
+            failureThreshold: 2
+          resources:
+            requests:
+              cpu: 20m
+              memory: 64Mi
+            limits:
+              cpu: 200m
               memory: 256Mi
